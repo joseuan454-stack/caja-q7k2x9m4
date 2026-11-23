@@ -449,7 +449,7 @@ textarea{min-height:52px}
 var CONFIG = {
   holguraPapelMm: 2, // milimetros extra de seguridad en el largo del papel
   margenFinalMm: 3, // espacio en blanco despues de la ultima linea, antes del corte (sube o baja este numero si hace falta)
-  version: "0.5.7-web",
+  version: "0.5.8-web",
   negocio: "BOKANA",
   razon: {nombre:"BOKANA", titular:"CAROLINA MORALES COMPEAN", domicilio:"CEDRO 915 ALAMOS MONCLOVA COAHUILA", rfc:"MOCC770910QH2", tel:"8661010554"},
   leyendaCliente: "",
@@ -527,6 +527,7 @@ function guardarDB(){
 var cart = [];       // {n,p,sabor,nota,q}
 var sel = {tipo:"Para llevar", rep:"", env:0, pago:""};
 var aggDe = null;    // folio del pedido al que se agrega
+var editDe = null;   // pedido que se esta editando (mismo folio)
 
 /* ============================== PANTALLA ============================ */
 function chips(idBox, lista, actual, onPick, fmt){
@@ -601,6 +602,7 @@ function agregar(it){
 }
 function totalSplit(l){ var t=0; for(var k in l.split) t+=l.split[k]; return t; }
 function descSabor(l){
+  if(l.frozen) return l.saborTxt||"";
   if(!l.porc) return "";
   var ks=l.sabs.filter(function(k){return l.split[k]>0});
   if(!ks.length) return "";
@@ -658,6 +660,7 @@ function textoResumen(){
 function pintaResumen(){
   var b=$("resumenCuerpo"); if(!b) return;
   var dom = sel.tipo==="Domicilio", h="";
+  if(editDe) h+='<div class="rtipo agg"><small>EDITANDO EL PEDIDO</small>'+esc(editDe.folio)+'</div>';
   if(aggDe){
     h+='<div class="rtipo agg"><small>AGREGAR AL PEDIDO</small>'+esc(aggDe)+'</div>';
   } else if(dom){
@@ -857,9 +860,29 @@ function guardarEImprimir(){
     var nota = opc.concat(l.nota? [l.nota]:[]).join(", ");
     var it={n:l.n,p:l.p,q:l.q,sabor:(l.elegir? l.eleg : descSabor(l)),nota:nota};
     if(CONFIG.especiales.indexOf(l.n)>=0) it.esp=true;
-    if(l.porc) it.split=l.split;
+    if(l.porc) it.split=l.split; else if(l.frozen && l.split) it.split=l.split;
     return it;
   });
+
+  // EDITAR: mismo folio, se actualiza el pedido y se reimprime marcado EDITADO
+  if(editDe){
+    var oe = editDe;
+    var snap = JSON.parse(JSON.stringify(oe));
+    oe.totalAnt = oe.total;
+    oe.items = items; oe.nota = $("notas").value.trim();
+    oe.tipo = sel.tipo; oe.rep = sel.tipo==="Domicilio" ? sel.rep : "";
+    oe.envio = envioActual(); oe.pago = sel.pago;
+    oe.cliente = sel.tipo==="Domicilio" ? "" : $("cliente").value.trim(); oe.tel = tel;
+    oe.domicilio = sel.tipo==="Domicilio" ? $("domicilio").value.trim() : "";
+    oe.total = subtotal()+oe.envio;
+    oe.ed = (oe.ed||0)+1; oe.editTs = ahora.toISOString(); oe.subido = false;
+    if(!guardarDB()){ Object.keys(oe).forEach(function(k){ delete oe[k]; }); Object.keys(snap).forEach(function(k){ oe[k]=snap[k]; }); msg("NO se pudo guardar la edicion. No se imprimio. Reintenta o avisa.","err"); return; }
+    imprimirTicket(oe);
+    msg("Editado: "+esc(oe.folio)+" - antes "+money(oe.totalAnt)+", ahora "+money(oe.total),"okk");
+    limpiarFormulario();
+    pintaCabecera(); pintaHistorial(); subirPendientes();
+    return;
+  }
 
   // sospecha de duplicado: mismo telefono y mismos platillos en los ultimos 10 min
   var sosp = null;
@@ -902,9 +925,9 @@ function guardarEImprimir(){
 }
 
 function limpiarFormulario(){
-  cart=[]; aggDe=null; sel={tipo:"Para llevar",rep:"",env:0,pago:""};
+  cart=[]; aggDe=null; editDe=null; sel={tipo:"Para llevar",rep:"",env:0,pago:""};
   ["cliente","telefono","domicilio","notas","envLibre"].forEach(function(i){$(i).value=""});
-  $("aggBox").style.display="none"; $("btnCancelAgg").style.display="none"; $("datosPedido").style.display="block"; $("pagoBox").style.display="block";
+  $("aggBox").style.display="none"; $("btnCancelAgg").style.display="none"; $("btnCancelAgg").textContent='Salir de "Agregar"'; $("btnGuardar").textContent="GUARDAR E IMPRIMIR"; $("datosPedido").style.display="block"; $("pagoBox").style.display="block";
   pintaSel(); pintaCart();
 }
 
@@ -932,6 +955,11 @@ function ticketHtml(o, esReimp){
   h+='<div class="folrow"><div class="folio">'+esc(o.folio)+'</div><div class="fh">'+esc(fechaLarga(o.ts))+(esReimp?'<br>(REIMPRESION)':'')+'</div></div>';
   var dom=(o.tipo==="Domicilio");
   var nomCli=String(o.cliente||"").toUpperCase();
+  if(o.ed){
+    var dif=(o.total||0)-(o.totalAnt||0);
+    h+='<div class="esp">*** EDITADO ***</div>';
+    h+='<div class="obsb">TOTAL ANTERIOR: '+m2(o.totalAnt||0)+'<br>TOTAL NUEVO: '+m2(o.total)+'<br>DIFERENCIA: '+(dif>=0?'+':'-')+m2(Math.abs(dif))+'</div>';
+  }
   if(o.agg){ h+='<div class="tipo"><b>AGREGADO</b><span>al pedido '+esc(o.agg)+'</span></div>'; }
   else if(dom){ h+='<div class="tipo"><b>DOMICILIO</b>'+(o.domicilio?'<span>'+esc(String(o.domicilio).toUpperCase())+'</span>':'')+'</div>'; }
   else { h+='<div class="tipo"><b>PARA LLEVAR</b>'+(nomCli?'<span>'+esc(nomCli)+'</span>':'')+'</div>'; }
@@ -1095,6 +1123,7 @@ function pintaHistorial(){
     var tr=document.createElement("tr");
     var est = o.estado==="cancelado" ? '<span class="pill r">Cancelado</span><div class="note">'+esc(o.motivo||"")+'</div>'
             : (o.subido ? '<span class="pill g">Subido</span>' : '<span class="pill y">Guardado aqui</span>');
+    if(o.ed) est += '<div><span class="pill y">EDITADO x'+o.ed+'</span></div><div class="note">Antes '+money(o.totalAnt||0)+'</div>';
     if(o.sospechaDup) est += '<div class="note">Posible duplicado de '+esc(o.sospechaDup)+'</div>';
     var esE = hayEsp(o);
     if(esE){
@@ -1113,6 +1142,7 @@ function pintaHistorial(){
     if(esE && !o.listoTs){ var bl=document.createElement("button"); bl.className="btn sec"; bl.style.marginLeft="4px"; bl.textContent="Listo / entregado"; bl.onclick=function(){ o.listoTs=new Date().toISOString(); guardarDB(); pintaHistorial(); pintaCabecera(); }; td.appendChild(bl); }
     if(o.estado!=="cancelado"){
       if(!o.agg){ var b2=document.createElement("button"); b2.className="btn sec"; b2.style.marginLeft="4px"; b2.textContent="Agregar"; b2.onclick=function(){iniciarAgg(o)}; td.appendChild(b2); }
+      var bE=document.createElement("button"); bE.className="btn sec"; bE.style.marginLeft="4px"; bE.textContent="Editar"; bE.onclick=function(){iniciarEdicion(o)}; if(!o.agg) td.appendChild(bE);
       var b3=document.createElement("button"); b3.className="btn bad"; b3.style.marginLeft="4px"; b3.textContent="Cancelar"; b3.onclick=function(){pedirCancel(o)}; td.appendChild(b3);
     }
     tb.appendChild(tr);
@@ -1123,6 +1153,20 @@ function iniciarAgg(o){
   $("aggBox").style.display="block"; $("aggBox").innerHTML="Agregando al pedido <b>"+esc(o.folio)+"</b> ("+esc(o.cliente||o.domicilio||"sin nombre")+"). Solo se imprime lo que agregues ahora.";
   $("btnCancelAgg").style.display="inline-block"; $("datosPedido").style.display="none"; $("pagoBox").style.display="none";
   pintaTotal(); irVista("captura");
+}
+function iniciarEdicion(o){
+  if(cart.length && !confirm("Hay un pedido a medias en pantalla. ¿Descartarlo para editar "+o.folio+"?")) return;
+  limpiarFormulario(); editDe=o;
+  sel={tipo:o.tipo, rep:o.rep||"", env:0, pago:o.pago||""};
+  if(o.envio){ if(CONFIG.envios.indexOf(o.envio)>=0) sel.env=o.envio; else $("envLibre").value=o.envio; }
+  $("cliente").value=o.cliente||""; $("telefono").value=o.tel||""; $("domicilio").value=o.domicilio||""; $("notas").value=o.nota||"";
+  cart=o.items.map(function(it){
+    return {n:it.n,p:it.p,q:it.q,nota:it.nota||"",frozen:true,saborTxt:it.sabor||"",split:it.split||null,esp:!!it.esp,listo:true,col:true,cat:catDe(it.n)};
+  });
+  $("aggBox").style.display="block"; $("aggBox").innerHTML="Editando el pedido <b>"+esc(o.folio)+"</b>. Cambia lo que haga falta y toca GUARDAR. Se imprime el ticket marcado EDITADO con la diferencia del total.";
+  $("btnCancelAgg").textContent='Salir de "Editar" sin guardar'; $("btnCancelAgg").style.display="inline-block";
+  $("btnGuardar").textContent="GUARDAR CAMBIOS E IMPRIMIR";
+  pintaSel(); pintaCart(); irVista("captura");
 }
 var cancelando=null;
 function pedirCancel(o){ cancelando=o; $("dlgFolio").textContent=o.folio; $("dlgMotivo").value=""; $("dlgCancel").showModal(); }
