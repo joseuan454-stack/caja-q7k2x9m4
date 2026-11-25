@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Caja BOKANA - Prototipo v0.5.9 web</title>
+<title>Caja BOKANA - Prototipo v0.5.10 web</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Barlow+Condensed:wght@600;700;800&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -298,7 +298,7 @@ textarea{min-height:52px}
   <span class="tag" id="tagEsp" style="display:none"></span>
   <span class="tag" id="tagProg" style="display:none"></span>
   <span class="sp"></span>
-  <span class="tag">Prototipo v0.5.9 web</span>
+  <span class="tag">Prototipo v0.5.10 web</span>
 </header>
 
 <div class="tabs">
@@ -478,7 +478,7 @@ textarea{min-height:52px}
 var CONFIG = {
   holguraPapelMm: 2, // milimetros extra de seguridad en el largo del papel
   margenFinalMm: 3, // espacio en blanco despues de la ultima linea, antes del corte (sube o baja este numero si hace falta)
-  version: "0.5.9-web",
+  version: "0.5.10-web",
   negocio: "BOKANA",
   razon: {nombre:"BOKANA", titular:"CAROLINA MORALES COMPEAN", domicilio:"CEDRO 915 ALAMOS MONCLOVA COAHUILA", rfc:"MOCC770910QH2", tel:"8661010554"},
   leyendaCliente: "",
@@ -898,6 +898,20 @@ function folioTxt(pc,n){ return pc+"-"+pad(n,4); }
 /* ============================ GUARDAR ============================== */
 function msg(txt,tipo){ $("msgCaptura").innerHTML = txt? '<div class="msg '+(tipo||"")+'">'+txt+'</div>':""; }
 
+// Junta renglones iguales (mismo producto, precio, sabor y nota) en uno solo: 46 botanas iguales = un renglon de 46
+function agruparItems(items){
+  var out=[], idx={};
+  items.forEach(function(it){
+    var k=[it.n,it.p,it.sabor||"",it.nota||"",it.esp?1:0].join("|");
+    if(idx[k]===undefined){
+      var c=JSON.parse(JSON.stringify(it)); idx[k]=out.length; out.push(c);
+    } else {
+      var t=out[idx[k]]; t.q+=it.q;
+      if(it.split){ t.split=t.split||{}; Object.keys(it.split).forEach(function(f){ t.split[f]=(t.split[f]||0)+it.split[f]; }); }
+    }
+  });
+  return out;
+}
 function huellaItems(items){ return items.map(function(l){return l.q+"x"+l.n+"|"+l.sabor}).sort().join(";"); }
 
 function guardarEImprimir(){
@@ -939,6 +953,7 @@ function guardarEImprimir(){
     if(l.porc) it.split=l.split; else if(l.frozen && l.split) it.split=l.split;
     return it;
   });
+  items = agruparItems(items);
 
   // EDITAR: mismo folio, se actualiza el pedido y se reimprime marcado EDITADO
   if(editDe){
@@ -1045,7 +1060,7 @@ function ticketHtml(o, esReimp){
   if(o.agg){ h+='<div class="tipo"><b>AGREGADO</b><span>al pedido '+esc(o.agg)+'</span></div>'; }
   else if(dom){ h+='<div class="tipo"><b>DOMICILIO</b>'+(o.domicilio?'<span>'+esc(String(o.domicilio).toUpperCase())+'</span>':'')+'</div>'; }
   else { h+='<div class="tipo"><b>PARA LLEVAR</b>'+(nomCli?'<span>'+esc(nomCli)+'</span>':'')+'</div>'; }
-  o.items.forEach(function(l){
+  agruparItems(o.items).forEach(function(l){
     var tk=nombreTicket(l);
     h+='<div class="li"><span class="qb">'+l.q+'</span><span class="dd">'+esc(tk.n)+(tk.s?'<i>'+esc(tk.s)+'</i>':'')+(l.nota?'<span class="nn">'+esc(l.nota)+'</span>':'')+'</span><span class="pp">'+m2(l.p*l.q)+'</span></div>';
   });
