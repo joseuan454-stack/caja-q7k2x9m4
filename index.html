@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Caja BOKANA - Prototipo v0.5.7 web</title>
+<title>Caja BOKANA - Prototipo v0.5.9 web</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Barlow+Condensed:wght@600;700;800&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -296,13 +296,15 @@ textarea{min-height:52px}
   <span class="tag" id="tagSig">Siguiente folio: -</span>
   <span class="tag" id="tagPend">Sin subir: 0</span>
   <span class="tag" id="tagEsp" style="display:none"></span>
+  <span class="tag" id="tagProg" style="display:none"></span>
   <span class="sp"></span>
-  <span class="tag">Prototipo v0.5.7 web</span>
+  <span class="tag">Prototipo v0.5.9 web</span>
 </header>
 
 <div class="tabs">
   <button class="on" data-v="captura">Capturar pedido</button>
   <button data-v="historial">Pedidos de hoy</button>
+  <button data-v="programados">Programados</button>
   <button data-v="ajustes">Ajustes y respaldo</button>
 </div>
 
@@ -338,6 +340,20 @@ textarea{min-height:52px}
       <div class="derScroll">
       <div id="aggBox" class="msg" style="display:none"></div>
       <div id="datosPedido">
+        <div class="field" id="progBox"><label>Pedido programado (para otra fecha)</label>
+          <div class="chips" id="chProg"></div>
+          <div id="progDatos" style="display:none;margin-top:8px">
+            <div class="two">
+              <div class="field"><label>Fecha de entrega</label><input type="date" id="fEnt"></div>
+              <div class="field"><label>Hora de entrega</label><input type="time" id="hEnt"></div>
+            </div>
+            <div class="two">
+              <div class="field"><label>Anticipo recibido $ (obligatorio)</label><input type="number" id="anticipo" inputmode="decimal" placeholder="Monto que dejo"></div>
+              <div class="field"><label>Saldo por cobrar al entregar</label><div id="saldoTxt" style="font-weight:800;font-size:22px;padding-top:6px">$0</div></div>
+            </div>
+            <div class="field"><label>Forma de pago del anticipo</label><div class="chips" id="chAnt"></div></div>
+          </div>
+        </div>
         <div class="field"><label>Tipo</label>
           <div class="chips" id="chTipo"></div></div>
         <div class="two">
@@ -352,7 +368,7 @@ textarea{min-height:52px}
       </div>
 
       <div id="pagoBox">
-        <div class="field"><label>Forma de pago (opcional: se define al entregar)</label><div class="chips" id="chPago"></div></div>
+        <div class="field"><label id="lblPago">Forma de pago (opcional: se define al entregar)</label><div class="chips" id="chPago"></div></div>
         <div id="repBox" class="field"><label>Repartidor (opcional: se asigna despues)</label><div class="chips" id="chRep"></div></div>
       </div>
 
@@ -385,6 +401,19 @@ textarea{min-height:52px}
     <thead><tr><th>Folio</th><th>Hora</th><th>Cliente</th><th>Tipo / Repartidor</th><th>Pago</th><th>Total</th><th>Estado</th><th></th></tr></thead>
     <tbody id="tbHist"></tbody>
   </table></div>
+</section>
+
+<!-- ===================== PROGRAMADOS ===================== -->
+<section class="view" id="v-programados">
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+    <h2 style="margin:0">Pedidos programados (proximas entregas)</h2>
+    <span class="note" id="resumenProg"></span>
+  </div>
+  <div class="tw"><table>
+    <thead><tr><th>Entrega</th><th>Folio</th><th>Cliente</th><th>Tipo</th><th>Total</th><th>Anticipo</th><th>Saldo</th><th>Estado</th><th></th></tr></thead>
+    <tbody id="tbProg"></tbody>
+  </table></div>
+  <p class="note">Aqui aparecen los programados capturados en ESTA computadora. La lista completa de las dos cajas esta en la hoja, pestana Programados.</p>
 </section>
 
 <!-- ===================== AJUSTES ===================== -->
@@ -449,7 +478,7 @@ textarea{min-height:52px}
 var CONFIG = {
   holguraPapelMm: 2, // milimetros extra de seguridad en el largo del papel
   margenFinalMm: 3, // espacio en blanco despues de la ultima linea, antes del corte (sube o baja este numero si hace falta)
-  version: "0.5.8-web",
+  version: "0.5.9-web",
   negocio: "BOKANA",
   razon: {nombre:"BOKANA", titular:"CAROLINA MORALES COMPEAN", domicilio:"CEDRO 915 ALAMOS MONCLOVA COAHUILA", rfc:"MOCC770910QH2", tel:"8661010554"},
   leyendaCliente: "",
@@ -510,6 +539,11 @@ function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){retur
 function money(n){return "$"+(Math.round(n*100)/100).toLocaleString("es-MX")}
 function pad(n,l){n=String(n);while(n.length<l)n="0"+n;return n}
 function fechaTxt(d){return d.getDate()+"/"+(d.getMonth()+1)+"/"+d.getFullYear()}
+function isoLocal(d){return d.getFullYear()+"-"+pad(d.getMonth()+1,2)+"-"+pad(d.getDate(),2)}
+var DIAS_ABR=["DOM","LUN","MAR","MIE","JUE","VIE","SAB"];
+function fechaEntLarga(iso){ var p=String(iso||"").split("-"); if(p.length!==3) return String(iso||""); var d=new Date(+p[0],+p[1]-1,+p[2]); return DIAS_ABR[d.getDay()]+" "+(+p[2])+"/"+(+p[1])+"/"+p[0]; }
+function fechaEntCorta(iso){ var p=String(iso||"").split("-"); if(p.length!==3) return String(iso||""); return (+p[2])+"/"+(+p[1]); }
+function saldoDe(o){ return Math.max(0, Math.round(((o.total||0)-(o.antic||0))*100)/100); }
 function horaTxt(d){return pad(d.getHours(),2)+":"+pad(d.getMinutes(),2)}
 
 /* ============================== ESTADO ============================== */
@@ -525,7 +559,7 @@ function guardarDB(){
 }
 
 var cart = [];       // {n,p,sabor,nota,q}
-var sel = {tipo:"Para llevar", rep:"", env:0, pago:""};
+var sel = {tipo:"Para llevar", rep:"", env:0, pago:"", prog:false, antPago:""};
 var aggDe = null;    // folio del pedido al que se agrega
 var editDe = null;   // pedido que se esta editando (mismo folio)
 
@@ -545,11 +579,21 @@ function pintaSel(){
   chips("chRep", CONFIG.repartidores, sel.rep, function(v){sel.rep=(sel.rep===v?"":v); pintaSel();});
   chips("chEnv", CONFIG.envios, sel.env, function(v){sel.env=v; $("envLibre").value=""; pintaSel(); pintaTotal();}, function(v){return "$"+v});
   chips("chPago", CONFIG.pagos, sel.pago, function(v){sel.pago=(sel.pago===v?"":v); pintaSel();});
+  var enEdProg = !!(editDe && editDe.prog);
+  var enEdNorm = !!(editDe && !editDe.prog);
+  $("progBox").style.display = (aggDe || enEdNorm) ? "none":"block";
+  $("chProg").style.display = enEdProg ? "none":"flex";
+  chips("chProg", [false,true], sel.prog, function(v){ sel.prog=v; if(v&&!$("fEnt").value){ var m=new Date(); m.setDate(m.getDate()+1); $("fEnt").value=isoLocal(m); } pintaSel(); }, function(v){ return v ? "SI, es programado" : "NO, es para hoy"; });
+  chips("chAnt", CONFIG.pagos, sel.antPago, function(v){ sel.antPago=(sel.antPago===v?"":v); pintaSel(); });
+  $("progDatos").style.display = sel.prog ? "block":"none";
+  var ant=parseFloat($("anticipo").value)||0;
+  $("saldoTxt").textContent = money(Math.max(0, subtotal()+envioActual()-ant));
+  $("lblPago").textContent = sel.prog ? "Forma de pago del SALDO (opcional: se define al entregar)" : "Forma de pago (opcional: se define al entregar)";
   $("envBox").style.display = sel.tipo==="Domicilio" ? "block":"none";
   $("repBox").style.display = sel.tipo==="Domicilio" ? "block":"none";
   $("colBox").style.display = sel.tipo==="Domicilio" ? "block":"none";
-  $("cliBox").style.display = sel.tipo==="Domicilio" ? "none":"block";
-  $("lblTel").textContent = (sel.tipo==="Domicilio" && !aggDe) ? "Telefono (WhatsApp) - OBLIGATORIO" : "Telefono (WhatsApp)";
+  $("cliBox").style.display = (sel.tipo==="Domicilio" && !sel.prog) ? "none":"block";
+  $("lblTel").textContent = ((sel.tipo==="Domicilio" || sel.prog) && !aggDe) ? "Telefono (WhatsApp) - OBLIGATORIO" : "Telefono (WhatsApp)";
   pintaResumen();
 }
 /* categoria (color) segun el area de cocina */
@@ -655,6 +699,11 @@ function textoResumen(){
   var env=envioActual();
   if(env) L.push("Envio: "+money(env));
   L.push("TOTAL: "+money(subtotal()+env));
+  if(sel.prog && !aggDe){
+    var an2=parseFloat($("anticipo").value)||0;
+    L.push("PROGRAMADO PARA: "+($("fEnt").value?fechaEntLarga($("fEnt").value):"(falta fecha)")+" "+($("hEnt").value||""));
+    L.push("Anticipo: "+money(an2)+(sel.antPago?" ("+sel.antPago+")":"")+" - Saldo: "+money(Math.max(0,subtotal()+env-an2)));
+  }
   return L.join("\n");
 }
 function pintaResumen(){
@@ -677,6 +726,10 @@ function pintaResumen(){
     if(sel.pago) inf.push("Pago: "+esc(sel.pago));
     if(inf.length) h+='<div class="rinfo">'+inf.join(" &nbsp;&middot;&nbsp; ")+'</div>';
   }
+  if(sel.prog && !aggDe){
+    var fe=$("fEnt").value, he=$("hEnt").value;
+    h+='<div class="rinfo"><b>PROGRAMADO:</b> '+(fe?esc(fechaEntLarga(fe)):'<span style="opacity:.7">falta fecha</span>')+' &nbsp;'+(he?esc(he)+' hrs':'<span style="opacity:.7">falta hora</span>')+'</div>';
+  }
   if(!cart.length){
     h+='<div class="rvacio">Aun no hay platillos. Toca uno del menu.</div>';
   } else {
@@ -696,6 +749,11 @@ function pintaResumen(){
   var env=envioActual();
   if(env) h+='<div class="renv"><span>Envio</span><span>'+money(env)+'</span></div>';
   h+='<div class="rtot"><span>TOTAL</span><span>'+money(subtotal()+env)+'</span></div>';
+  if(sel.prog && !aggDe){
+    var an=parseFloat($("anticipo").value)||0;
+    h+='<div class="renv"><span>Anticipo'+(sel.antPago?' ('+esc(sel.antPago)+')':'')+'</span><span>'+money(an)+'</span></div>';
+    h+='<div class="renv"><b>SALDO al entregar</b><b>'+money(Math.max(0,subtotal()+env-an))+'</b></div>';
+  }
   b.innerHTML=h;
   b.querySelectorAll("button[data-ra]").forEach(function(bt){
     bt.onclick=function(){
@@ -813,9 +871,9 @@ function envioActual(){
   return isNaN(lib) ? sel.env : lib;
 }
 function subtotal(){ return cart.reduce(function(a,l){return a+l.p*l.q},0); }
-function pintaTotal(){ $("total").textContent = money(subtotal()+envioActual()); pintaResumen(); }
+function pintaTotal(){ $("total").textContent = money(subtotal()+envioActual()); var an=parseFloat($("anticipo").value)||0; $("saldoTxt").textContent = money(Math.max(0, subtotal()+envioActual()-an)); pintaResumen(); }
 
-function hayEsp(o){ return o.estado!=="cancelado" && o.items.some(function(l){ return l.esp || CONFIG.especiales.indexOf(l.n)>=0; }); }
+function hayEsp(o){ return o.estado!=="cancelado" && !o.prog && o.items.some(function(l){ return l.esp || CONFIG.especiales.indexOf(l.n)>=0; }); }
 function minEsp(o){ var fin = o.listoTs ? new Date(o.listoTs) : new Date(); return Math.max(0, Math.floor((fin - new Date(o.ts))/60000)); }
 function pintaCabecera(){
   var hoyE = fechaTxt(new Date());
@@ -823,6 +881,11 @@ function pintaCabecera(){
   var te=$("tagEsp");
   if(pe.length){ var mx=Math.max.apply(null, pe.map(minEsp)); te.style.display="inline-block"; te.className="tag red"; te.textContent="ESPECIALES en espera: "+pe.length+" (el mas viejo: "+mx+" min)"; }
   else { te.style.display="none"; }
+  var hoyI = isoLocal(new Date());
+  var ph = DB.orders.filter(function(o){ return o.prog && o.estado!=="cancelado" && o.fEnt===hoyI; });
+  var tg=$("tagProg");
+  if(ph.length){ tg.style.display="inline-block"; tg.className="tag warn"; tg.textContent="PROGRAMADOS PARA HOY: "+ph.length; }
+  else { tg.style.display="none"; }
   $("tagPc").textContent = "PC: "+(DB.pc||"sin elegir");
   $("tagPc").className = "tag"+(DB.pc?" ok":" warn");
   $("tagSig").textContent = DB.pc ? ("Siguiente folio: "+folioTxt(DB.pc,(DB.seq[DB.pc]||0)+1)) : "Elige la letra de esta PC en Ajustes";
@@ -853,6 +916,19 @@ function guardarEImprimir(){
     if(lv.elegir && !lv.eleg){ msg("Elige la opcion de "+esc(lv.n)+".","err"); return; }
     if(lv.porc && totalSplit(lv)!==lv.porc){ msg("Completa los sabores de "+esc(lv.n)+": deben sumar "+lv.porc+" "+(lv.unidad||"porciones")+" (van "+totalSplit(lv)+").","err"); return; }
   }
+  var prog = !aggDe && !!sel.prog, fEnt="", hEnt="", antic=0;
+  if(prog){
+    fEnt=$("fEnt").value; hEnt=$("hEnt").value; antic=Math.round((parseFloat($("anticipo").value)||0)*100)/100;
+    var hoyISO=isoLocal(new Date()), totPrev=subtotal()+envioActual();
+    if(!fEnt){ msg("Elige la fecha de entrega del pedido programado.","err"); $("fEnt").focus(); return; }
+    if(editDe ? fEnt<hoyISO : fEnt<=hoyISO){ msg("La fecha de entrega debe ser de manana en adelante. Si es para hoy, captura un pedido normal.","err"); $("fEnt").focus(); return; }
+    if(!hEnt){ msg("Escribe la hora de entrega.","err"); $("hEnt").focus(); return; }
+    if($("telefono").value.replace(/\D/g,"").length<10){ msg("Para pedido programado el telefono es obligatorio: escribe los 10 numeros.","err"); $("telefono").focus(); return; }
+    if(!$("cliente").value.trim()){ msg("Para pedido programado escribe el nombre del cliente.","err"); $("cliente").focus(); return; }
+    if(!(antic>0)){ msg("El anticipo es obligatorio: escribe cuanto dejo el cliente.","err"); $("anticipo").focus(); return; }
+    if(!sel.antPago){ msg("Elige la forma de pago del anticipo.","err"); return; }
+    if(antic>totPrev){ msg("El anticipo ("+money(antic)+") no puede ser mayor que el total ("+money(totPrev)+").","err"); $("anticipo").focus(); return; }
+  }
   var ahora = new Date();
   var tel = $("telefono").value.replace(/\D/g,"");
   var items = cart.map(function(l){
@@ -872,13 +948,14 @@ function guardarEImprimir(){
     oe.items = items; oe.nota = $("notas").value.trim();
     oe.tipo = sel.tipo; oe.rep = sel.tipo==="Domicilio" ? sel.rep : "";
     oe.envio = envioActual(); oe.pago = sel.pago;
-    oe.cliente = sel.tipo==="Domicilio" ? "" : $("cliente").value.trim(); oe.tel = tel;
+    oe.cliente = (sel.tipo==="Domicilio" && !prog) ? "" : $("cliente").value.trim(); oe.tel = tel;
+    if(prog){ oe.prog=true; oe.fEnt=fEnt; oe.hEnt=hEnt; oe.antic=antic; oe.anticPago=sel.antPago; }
     oe.domicilio = sel.tipo==="Domicilio" ? $("domicilio").value.trim() : "";
     oe.total = subtotal()+oe.envio;
     oe.ed = (oe.ed||0)+1; oe.editTs = ahora.toISOString(); oe.subido = false;
     if(!guardarDB()){ Object.keys(oe).forEach(function(k){ delete oe[k]; }); Object.keys(snap).forEach(function(k){ oe[k]=snap[k]; }); msg("NO se pudo guardar la edicion. No se imprimio. Reintenta o avisa.","err"); return; }
     imprimirTicket(oe);
-    msg("Editado: "+esc(oe.folio)+" - antes "+money(oe.totalAnt)+", ahora "+money(oe.total),"okk");
+    msg("Editado: "+esc(oe.folio)+" - antes "+money(oe.totalAnt)+", ahora "+money(oe.total)+(oe.prog?" - SALDO "+money(saldoDe(oe)):""),"okk");
     limpiarFormulario();
     pintaCabecera(); pintaHistorial(); subirPendientes();
     return;
@@ -902,10 +979,11 @@ function guardarEImprimir(){
     pc: pc, items: items, nota: $("notas").value.trim(),
     tipo: aggDe ? "AGG" : sel.tipo, rep: sel.tipo==="Domicilio" ? sel.rep : "",
     envio: envioActual(), pago: sel.pago,
-    cliente: sel.tipo==="Domicilio" ? "" : $("cliente").value.trim(), tel: tel, domicilio: sel.tipo==="Domicilio" ? $("domicilio").value.trim() : "",
+    cliente: (sel.tipo==="Domicilio" && !prog) ? "" : $("cliente").value.trim(), tel: tel, domicilio: sel.tipo==="Domicilio" ? $("domicilio").value.trim() : "",
     estado: "activo", subido: false, sospechaDup: sosp? sosp.folio : ""
   };
   o.total = subtotal()+o.envio;
+  if(prog){ o.prog=true; o.fEnt=fEnt; o.hEnt=hEnt; o.antic=antic; o.anticPago=sel.antPago; }
   if(aggDe){
     var padre = DB.orders.filter(function(x){return x.folio===aggDe})[0];
     var k = DB.orders.filter(function(x){return x.agg===aggDe}).length+1;
@@ -919,14 +997,14 @@ function guardarEImprimir(){
 
   // Guardado OK -> ahora si imprime
   imprimirTicket(o);
-  msg("Guardado: "+esc(o.folio)+" - "+money(o.total),"okk");
+  msg("Guardado: "+esc(o.folio)+" - "+money(o.total)+(o.prog?" - PROGRAMADO "+esc(fechaEntLarga(o.fEnt))+" - anticipo "+money(o.antic)+", saldo "+money(saldoDe(o)):""),"okk");
   limpiarFormulario();
   pintaCabecera(); pintaHistorial(); subirPendientes();
 }
 
 function limpiarFormulario(){
-  cart=[]; aggDe=null; editDe=null; sel={tipo:"Para llevar",rep:"",env:0,pago:""};
-  ["cliente","telefono","domicilio","notas","envLibre"].forEach(function(i){$(i).value=""});
+  cart=[]; aggDe=null; editDe=null; sel={tipo:"Para llevar",rep:"",env:0,pago:"",prog:false,antPago:""};
+  ["cliente","telefono","domicilio","notas","envLibre","fEnt","hEnt","anticipo"].forEach(function(i){$(i).value=""});
   $("aggBox").style.display="none"; $("btnCancelAgg").style.display="none"; $("btnCancelAgg").textContent='Salir de "Agregar"'; $("btnGuardar").textContent="GUARDAR E IMPRIMIR"; $("datosPedido").style.display="block"; $("pagoBox").style.display="block";
   pintaSel(); pintaCart();
 }
@@ -960,6 +1038,10 @@ function ticketHtml(o, esReimp){
     h+='<div class="esp">*** EDITADO ***</div>';
     h+='<div class="obsb">TOTAL ANTERIOR: '+m2(o.totalAnt||0)+'<br>TOTAL NUEVO: '+m2(o.total)+'<br>DIFERENCIA: '+(dif>=0?'+':'-')+m2(Math.abs(dif))+'</div>';
   }
+  if(o.prog){
+    h+='<div class="esp">PEDIDO PROGRAMADO</div>';
+    h+='<div class="obsb">ENTREGA: '+esc(fechaEntLarga(o.fEnt))+' A LAS '+esc(o.hEnt)+' HRS</div>';
+  }
   if(o.agg){ h+='<div class="tipo"><b>AGREGADO</b><span>al pedido '+esc(o.agg)+'</span></div>'; }
   else if(dom){ h+='<div class="tipo"><b>DOMICILIO</b>'+(o.domicilio?'<span>'+esc(String(o.domicilio).toUpperCase())+'</span>':'')+'</div>'; }
   else { h+='<div class="tipo"><b>PARA LLEVAR</b>'+(nomCli?'<span>'+esc(nomCli)+'</span>':'')+'</div>'; }
@@ -970,7 +1052,10 @@ function ticketHtml(o, esReimp){
   if(o.envio) h+='<div class="li"><span class="qb">1</span><span class="dd">ENVIO</span><span class="pp">'+m2(o.envio)+'</span></div>';
   var sub=o.total/1.16, iva=o.total-sub;
   h+='<div class="totbox"><div class="t1"><span>Subtotal</span><span>'+m2(sub)+'</span></div><div class="t1"><span>IVA</span><span>'+m2(iva)+'</span></div><div class="t2"><span>TOTAL</span><span>'+m2(o.total)+'</span></div></div>';
-  h+='<div class="kv">PAGO: '+esc(o.agg? "(agregado)" : (o.pago||"POR DEFINIR"))+'</div>';
+  if(o.prog){
+    h+='<div class="totbox"><div class="t1"><span>ANTICIPO'+(o.anticPago?' ('+esc(String(o.anticPago).toUpperCase())+')':'')+'</span><span>'+m2(o.antic||0)+'</span></div><div class="t2"><span>SALDO</span><span>'+m2(saldoDe(o))+'</span></div></div>';
+  }
+  h+='<div class="kv">'+(o.prog?'PAGO DEL SALDO: ':'PAGO: ')+esc(o.agg? "(agregado)" : (o.pago||"POR DEFINIR"))+'</div>';
   var obs = (o.agg? 'AGREGADO AL PEDIDO '+o.agg+'. ' : '') + (o.nota||'');
   if(obs.trim()) h+='<div class="obsb">OBS: '+esc(obs)+'</div>';
   if(o.cliente && (dom || o.agg)) h+='<div class="cli">Cliente: '+esc(nomCli)+'</div>';
@@ -1116,7 +1201,10 @@ function pintaHistorial(){
   var hoy = fechaTxt(new Date());
   var lista = DB.orders.filter(function(o){return o.fecha===hoy}).slice().reverse();
   var act = lista.filter(function(o){return o.estado!=="cancelado"});
-  $("resumenHoy").textContent = act.length+" pedidos activos - "+money(act.reduce(function(a,o){return a+o.total},0));
+  var norm = act.filter(function(o){return !o.prog}), progH = act.filter(function(o){return o.prog});
+  var txtH = norm.length+" pedidos activos - "+money(norm.reduce(function(a,o){return a+o.total},0));
+  if(progH.length) txtH += "  |  Programados capturados hoy: "+progH.length+" - anticipos recibidos: "+money(progH.reduce(function(a,o){return a+(o.antic||0)},0))+" (la venta cuenta el dia de entrega)";
+  $("resumenHoy").textContent = txtH;
   var tb=$("tbHist"); tb.innerHTML="";
   if(!lista.length){ tb.innerHTML='<tr><td colspan="8" class="empty">Todavia no hay pedidos hoy en esta PC</td></tr>'; return; }
   lista.forEach(function(o){
@@ -1124,6 +1212,7 @@ function pintaHistorial(){
     var est = o.estado==="cancelado" ? '<span class="pill r">Cancelado</span><div class="note">'+esc(o.motivo||"")+'</div>'
             : (o.subido ? '<span class="pill g">Subido</span>' : '<span class="pill y">Guardado aqui</span>');
     if(o.ed) est += '<div><span class="pill y">EDITADO x'+o.ed+'</span></div><div class="note">Antes '+money(o.totalAnt||0)+'</div>';
+    if(o.prog) est += '<div><span class="pill y">PROGRAMADO '+esc(fechaEntCorta(o.fEnt))+' '+esc(o.hEnt)+'</span></div><div class="note">Anticipo '+money(o.antic||0)+' - Saldo '+money(saldoDe(o))+'</div>';
     if(o.sospechaDup) est += '<div class="note">Posible duplicado de '+esc(o.sospechaDup)+'</div>';
     var esE = hayEsp(o);
     if(esE){
@@ -1141,10 +1230,36 @@ function pintaHistorial(){
     if(o.estado!=="cancelado"){ var bd=document.createElement("button"); bd.className="btn sec"; bd.style.marginLeft="4px"; bd.textContent="Ticket digital"; bd.onclick=function(){abrirDigital(o)}; td.appendChild(bd); }
     if(esE && !o.listoTs){ var bl=document.createElement("button"); bl.className="btn sec"; bl.style.marginLeft="4px"; bl.textContent="Listo / entregado"; bl.onclick=function(){ o.listoTs=new Date().toISOString(); guardarDB(); pintaHistorial(); pintaCabecera(); }; td.appendChild(bl); }
     if(o.estado!=="cancelado"){
-      if(!o.agg){ var b2=document.createElement("button"); b2.className="btn sec"; b2.style.marginLeft="4px"; b2.textContent="Agregar"; b2.onclick=function(){iniciarAgg(o)}; td.appendChild(b2); }
+      if(!o.agg && !o.prog){ var b2=document.createElement("button"); b2.className="btn sec"; b2.style.marginLeft="4px"; b2.textContent="Agregar"; b2.onclick=function(){iniciarAgg(o)}; td.appendChild(b2); }
       var bE=document.createElement("button"); bE.className="btn sec"; bE.style.marginLeft="4px"; bE.textContent="Editar"; bE.onclick=function(){iniciarEdicion(o)}; if(!o.agg) td.appendChild(bE);
       var b3=document.createElement("button"); b3.className="btn bad"; b3.style.marginLeft="4px"; b3.textContent="Cancelar"; b3.onclick=function(){pedirCancel(o)}; td.appendChild(b3);
     }
+    tb.appendChild(tr);
+  });
+}
+function pintaProgramados(){
+  var hoyI=isoLocal(new Date()), tb=$("tbProg"); if(!tb) return;
+  var lista = DB.orders.filter(function(o){ return o.prog && o.estado!=="cancelado" && o.fEnt>=hoyI; })
+    .sort(function(a,b){ return (a.fEnt+" "+a.hEnt) < (b.fEnt+" "+b.hEnt) ? -1 : 1; });
+  var tot=0, ant=0;
+  lista.forEach(function(o){ tot+=o.total; ant+=(o.antic||0); });
+  $("resumenProg").textContent = lista.length ? (lista.length+" programados - total "+money(tot)+" - anticipos "+money(ant)+" - saldo por cobrar "+money(tot-ant)) : "";
+  tb.innerHTML="";
+  if(!lista.length){ tb.innerHTML='<tr><td colspan="9" class="empty">No hay pedidos programados pendientes en esta PC</td></tr>'; return; }
+  var manI = (function(){ var m=new Date(); m.setDate(m.getDate()+1); return isoLocal(m); })();
+  lista.forEach(function(o){
+    var tr=document.createElement("tr");
+    var cu = o.fEnt===hoyI ? '<span class="pill r">HOY</span> ' : (o.fEnt===manI ? '<span class="pill y">MANANA</span> ' : '');
+    tr.innerHTML =
+      '<td>'+cu+'<b>'+esc(fechaEntLarga(o.fEnt))+'</b><div class="note">'+esc(o.hEnt)+' hrs</div></td><td><b>'+esc(o.folio)+'</b></td>'+
+      '<td>'+esc(o.cliente||"-")+'<div class="note">'+esc(o.tel||"")+'</div></td><td>'+esc(o.tipo)+(o.domicilio?' - '+esc(o.domicilio):'')+'</td>'+
+      '<td>'+money(o.total)+'</td><td>'+money(o.antic||0)+'<div class="note">'+esc(o.anticPago||"")+'</div></td><td><b>'+money(saldoDe(o))+'</b></td>'+
+      '<td>'+(o.subido?'<span class="pill g">Subido</span>':'<span class="pill y">Guardado aqui</span>')+(o.ed?'<div><span class="pill y">EDITADO x'+o.ed+'</span></div>':'')+'</td><td></td>';
+    var td=tr.lastChild;
+    var b1=document.createElement("button"); b1.className="btn sec"; b1.textContent="Reimprimir"; b1.onclick=function(){imprimirTicket(o,true)}; td.appendChild(b1);
+    var bd=document.createElement("button"); bd.className="btn sec"; bd.style.marginLeft="4px"; bd.textContent="Ticket digital"; bd.onclick=function(){abrirDigital(o)}; td.appendChild(bd);
+    var bE=document.createElement("button"); bE.className="btn sec"; bE.style.marginLeft="4px"; bE.textContent="Editar"; bE.onclick=function(){iniciarEdicion(o)}; td.appendChild(bE);
+    var b3=document.createElement("button"); b3.className="btn bad"; b3.style.marginLeft="4px"; b3.textContent="Cancelar"; b3.onclick=function(){pedirCancel(o)}; td.appendChild(b3);
     tb.appendChild(tr);
   });
 }
@@ -1157,7 +1272,8 @@ function iniciarAgg(o){
 function iniciarEdicion(o){
   if(cart.length && !confirm("Hay un pedido a medias en pantalla. ¿Descartarlo para editar "+o.folio+"?")) return;
   limpiarFormulario(); editDe=o;
-  sel={tipo:o.tipo, rep:o.rep||"", env:0, pago:o.pago||""};
+  sel={tipo:o.tipo, rep:o.rep||"", env:0, pago:o.pago||"", prog:!!o.prog, antPago:o.anticPago||""};
+  if(o.prog){ $("fEnt").value=o.fEnt||""; $("hEnt").value=o.hEnt||""; $("anticipo").value=o.antic||""; }
   if(o.envio){ if(CONFIG.envios.indexOf(o.envio)>=0) sel.env=o.envio; else $("envLibre").value=o.envio; }
   $("cliente").value=o.cliente||""; $("telefono").value=o.tel||""; $("domicilio").value=o.domicilio||""; $("notas").value=o.nota||"";
   cart=o.items.map(function(it){
@@ -1180,12 +1296,12 @@ function pintaAjustes(){
   });
 }
 function descargarCsv(){
-  var cab=["folio","fecha","hora","pc","tipo","repartidor","cliente","telefono","domicilio","productos","envio","pago","total","estado","motivo_cancelacion","nota","agrega_a","posible_duplicado_de"];
+  var cab=["folio","fecha","hora","pc","tipo","repartidor","cliente","telefono","domicilio","productos","envio","pago","total","estado","motivo_cancelacion","nota","agrega_a","posible_duplicado_de","fecha_entrega","hora_entrega","anticipo","forma_anticipo"];
   var filas=[cab];
   DB.orders.forEach(function(o){
     filas.push([o.folio,o.fecha,o.hora,o.pc,o.tipo,o.rep,o.cliente,o.tel,o.domicilio,
       o.items.map(function(l){return l.q+" "+l.n+(l.sabor?" "+l.sabor:"")+(l.nota?" ("+l.nota+")":"")}).join(" + "),
-      o.envio,o.pago,o.total,o.estado,o.motivo||"",o.nota,o.agg||"",o.sospechaDup||""]);
+      o.envio,o.pago,o.total,o.estado,o.motivo||"",o.nota,o.agg||"",o.sospechaDup||"",o.fEnt||"",o.hEnt||"",o.antic||"",o.anticPago||""]);
   });
   var csv = filas.map(function(r){return r.map(function(c){c=String(c==null?"":c).replace(/"/g,'""');return '"'+c+'"'}).join(",")}).join("\r\n");
   var blob=new Blob(["﻿"+csv],{type:"text/csv;charset=utf-8"});
@@ -1219,17 +1335,19 @@ function subirPendientes(){
 }
 function pintaAjustesEstado(){ var e=$("estSubida"); if(e) e.textContent = getEndpoint()? ("Receptor conectado. Ultimo intento: "+(ultimoEstadoSubida||"pendiente")) : "Receptor NO conectado (falta la direccion)."; }
 setInterval(subirPendientes, 20000);
-setInterval(function(){ pintaCabecera(); if($("v-historial").classList.contains("on")) pintaHistorial(); }, 30000);
+setInterval(function(){ pintaCabecera(); if($("v-historial").classList.contains("on")) pintaHistorial(); if($("v-programados").classList.contains("on")) pintaProgramados(); }, 30000);
 
 /* ============================== ARRANQUE =========================== */
 function irVista(v){
   document.querySelectorAll(".view").forEach(function(x){x.classList.toggle("on", x.id==="v-"+v)});
   document.querySelectorAll(".tabs button").forEach(function(x){x.classList.toggle("on", x.dataset.v===v)});
   if(v==="historial") pintaHistorial();
+  if(v==="programados") pintaProgramados();
   if(v==="ajustes") pintaAjustes();
 }
 document.querySelectorAll(".tabs button").forEach(function(b){ b.onclick=function(){irVista(b.dataset.v)} });
 $("btnGuardar").onclick = guardarEImprimir;
+$("anticipo").addEventListener("input", pintaTotal);
 $("btnCopiar").onclick = copiarResumen;
 document.addEventListener("input", function(){ pintaResumen(); });
 document.addEventListener("change", function(){ pintaResumen(); });
@@ -1270,7 +1388,8 @@ $("dlgSi").onclick = function(){
   if(!m){ $("dlgMotivo").focus(); $("dlgMotivo").style.borderColor="var(--bad)"; return; }
   $("dlgMotivo").style.borderColor="";
   cancelando.estado="cancelado"; cancelando.motivo=m; cancelando.subido=false; guardarDB(); subirPendientes();
-  $("dlgCancel").close(); pintaHistorial(); pintaCabecera();
+  $("dlgCancel").close(); pintaHistorial(); pintaProgramados(); pintaCabecera();
+  if(cancelando.prog && cancelando.antic>0) alert("OJO: este pedido programado tenia un ANTICIPO de "+money(cancelando.antic)+" ("+(cancelando.anticPago||"")+"). Decide con Jose Juan si se devuelve o se retiene. Queda avisado en la hoja.");
 };
 
 if("serviceWorker" in navigator && location.protocol.indexOf("http")===0){ navigator.serviceWorker.register("./sw.js").catch(function(){}); }
