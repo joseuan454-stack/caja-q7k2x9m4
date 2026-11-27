@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Caja BOKANA - Prototipo v0.5.10 web</title>
+<title>Caja BOKANA - Prototipo v0.5.11 web</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Barlow+Condensed:wght@600;700;800&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -298,7 +298,7 @@ textarea{min-height:52px}
   <span class="tag" id="tagEsp" style="display:none"></span>
   <span class="tag" id="tagProg" style="display:none"></span>
   <span class="sp"></span>
-  <span class="tag">Prototipo v0.5.10 web</span>
+  <span class="tag">Prototipo v0.5.11 web</span>
 </header>
 
 <div class="tabs">
@@ -478,7 +478,7 @@ textarea{min-height:52px}
 var CONFIG = {
   holguraPapelMm: 2, // milimetros extra de seguridad en el largo del papel
   margenFinalMm: 3, // espacio en blanco despues de la ultima linea, antes del corte (sube o baja este numero si hace falta)
-  version: "0.5.10-web",
+  version: "0.5.11-web",
   negocio: "BOKANA",
   razon: {nombre:"BOKANA", titular:"CAROLINA MORALES COMPEAN", domicilio:"CEDRO 915 ALAMOS MONCLOVA COAHUILA", rfc:"MOCC770910QH2", tel:"8661010554"},
   leyendaCliente: "",
@@ -988,6 +988,7 @@ function guardarEImprimir(){
 
   var pc = DB.pc;
   var n = (DB.seq[pc]||0)+1;
+  if(n===1 && !folioSync && getEndpoint() && !confirm("OJO: esta PC va a empezar en el folio "+folioTxt(pc,1)+" y no pude consultar la hoja para ver el ultimo folio usado. Eso puede REPETIR folios que ya existen.\n\nAceptar = guardar de todos modos. Cancelar = esperar a que conecte (revisa Ajustes) o avisar a Claude.")) return;
   var folioBase = folioTxt(pc,n);
   var o = {
     ts: ahora.toISOString(), fecha: fechaTxt(ahora), hora: horaTxt(ahora),
@@ -1349,6 +1350,18 @@ function subirPendientes(){
   .then(function(){ subiendo=false; pintaCabecera(); pintaHistorial(); pintaAjustesEstado(); });
 }
 function pintaAjustesEstado(){ var e=$("estSubida"); if(e) e.textContent = getEndpoint()? ("Receptor conectado. Ultimo intento: "+(ultimoEstadoSubida||"pendiente")) : "Receptor NO conectado (falta la direccion)."; }
+/* v0.5.11: la Caja le pregunta a la hoja cual es el ultimo folio de su letra; si esta PC se quedo atras (navegador limpiado o actualizado) se pone al corriente y NO repite folios */
+var folioSync=false;
+function sincFolio(){
+  var ep=getEndpoint(); if(!ep || !DB.pc) return;
+  fetch(ep+(ep.indexOf("?")>=0?"&":"?")+"pc="+encodeURIComponent(DB.pc)).then(function(r){return r.json()}).then(function(j){
+    if(!j || !j.ok || typeof j.max!=="number" || j.pc!==DB.pc) return;
+    folioSync=true;
+    if(j.max > (DB.seq[DB.pc]||0)){ DB.seq[DB.pc]=j.max; guardarDB(); pintaCabecera(); }
+  }).catch(function(){});
+}
+setTimeout(sincFolio, 1500);
+setInterval(sincFolio, 120000);
 setInterval(subirPendientes, 20000);
 setInterval(function(){ pintaCabecera(); if($("v-historial").classList.contains("on")) pintaHistorial(); if($("v-programados").classList.contains("on")) pintaProgramados(); }, 30000);
 
@@ -1387,6 +1400,10 @@ $("btnReset").onclick = function(){
 $("btnEndpoint").onclick = function(){
   var v=$("inEndpoint").value.trim();
   try{ localStorage.setItem("bk_endpoint", v); localStorage.setItem("bk_clave", $("inClave").value.trim()); }catch(e){}
+  if(v && !/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(v)){
+    ultimoEstadoSubida="ESA NO ES LA DIRECCION DEL RECEPTOR. Debe empezar con https://script.google.com/macros/s/ y terminar en /exec (no pongas la direccion de esta Caja).";
+    pintaAjustesEstado(); return;
+  }
   ultimoEstadoSubida="probando...";
   pintaAjustesEstado();
   if(!v) return;
