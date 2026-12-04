@@ -175,6 +175,11 @@ textarea{min-height:44px}
   #printArea .obsb{border:2px solid #000;padding:4px 6px;font-size:13px;font-weight:900;margin:5px 0}
   #printArea .cli{font:900 15px/1.4 "Courier New",Courier,monospace}
   #printArea .pie{font-size:10px;font-weight:700;text-align:center;margin-top:6px}
+  #printArea .turno{border:3px solid #000;text-align:center;margin:8px 0 4px;padding:3px 0 0;overflow:hidden}
+  #printArea .turno .tl{font-size:12px;font-weight:700;letter-spacing:5px}
+  #printArea .turno .tn{font-size:52px;font-weight:900;line-height:1.05;letter-spacing:2px}
+  #printArea .turno .th{font-size:11px;font-weight:700;padding-bottom:3px}
+  #printArea .turno .te{background:#000;color:#fff;font-size:17px;font-weight:900;letter-spacing:2px;padding:4px 0;margin-top:2px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 
 /* ===== v0.5.0: pantalla nueva "tablero de mostrador" (solo estilo, la logica no cambia) ===== */
@@ -478,7 +483,7 @@ textarea{min-height:52px}
 var CONFIG = {
   holguraPapelMm: 2, // milimetros extra de seguridad en el largo del papel
   margenFinalMm: 3, // espacio en blanco despues de la ultima linea, antes del corte (sube o baja este numero si hace falta)
-  version: "0.5.11-web",
+  version: "0.6.0-turno-web",
   negocio: "BOKANA",
   razon: {nombre:"BOKANA", titular:"CAROLINA MORALES COMPEAN", domicilio:"CEDRO 915 ALAMOS MONCLOVA COAHUILA", rfc:"MOCC770910QH2", tel:"8661010554"},
   leyendaCliente: "",
@@ -547,10 +552,10 @@ function saldoDe(o){ return Math.max(0, Math.round(((o.total||0)-(o.antic||0))*1
 function horaTxt(d){return pad(d.getHours(),2)+":"+pad(d.getMinutes(),2)}
 
 /* ============================== ESTADO ============================== */
-var DB = {pc:null, seq:{}, orders:[]};
+var DB = {pc:null, seq:{}, orders:[], turno:{dia:"",n:0}};
 var storageOk = true;
 function cargar(){
-  try{ var t = localStorage.getItem(LS); if(t){ DB = JSON.parse(t); DB.seq = DB.seq||{}; DB.orders = DB.orders||[]; } }
+  try{ var t = localStorage.getItem(LS); if(t){ DB = JSON.parse(t); DB.seq = DB.seq||{}; DB.orders = DB.orders||[]; DB.turno = DB.turno||{dia:"",n:0}; } }
   catch(e){ storageOk=false; }
 }
 function guardarDB(){
@@ -914,6 +919,45 @@ function agruparItems(items){
 }
 function huellaItems(items){ return items.map(function(l){return l.q+"x"+l.n+"|"+l.sabor}).sort().join(";"); }
 
+
+/* ===================== TURNO DIARIO (v0.6.0) =====================
+   Un numero que sube de 1 en 1 durante el dia, compartido entre las cajas, y empieza otra vez en 001 cada dia.
+   Lo reparte el receptor (hoja). Si no hay internet, la Caja usa un turno PROVISIONAL para no frenar la venta. */
+function turnoHtml(o, hayEsp){
+  var t=String(o.turno); while(t.length<3) t="0"+t;
+  var sub = 'HORA '+esc(o.hora||horaTxt(new Date(o.ts)));
+  var h='<div class="turno"><div class="tl">TURNO</div><div class="tn">'+t+'</div><div class="th">'+sub+(o.turnoProv?' &middot; PROVISIONAL':'')+'</div>';
+  if(hayEsp) h+='<div class="te">'+esc(CONFIG.textoEspecial)+'</div>';
+  return h+'</div>';
+}
+var guardandoTurno=false;
+function pedirTurno(cb){
+  var ep=getEndpoint(), hoy=isoLocal(new Date()), listo=false;
+  function provisional(){
+    var t=DB.turno||{dia:"",n:0}; if(t.dia!==hoy) t={dia:hoy,n:0};
+    t.n+=1; DB.turno=t; guardarDB(); cb(t.n,true);
+  }
+  if(!ep){ provisional(); return; }
+  var rid="r"+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  var timer=setTimeout(function(){ if(listo) return; listo=true; provisional(); }, 6000);
+  fetch(ep+(ep.indexOf("?")>=0?"&":"?")+"turno=1&rid="+rid).then(function(r){return r.json()}).then(function(j){
+    if(listo) return; listo=true; clearTimeout(timer);
+    if(j && j.ok && typeof j.turno==="number"){ DB.turno={dia:j.dia||hoy,n:j.turno}; guardarDB(); cb(j.turno,false); }
+    else provisional();
+  }).catch(function(){ if(listo) return; listo=true; clearTimeout(timer); provisional(); });
+}
+// Cada minuto la Caja pregunta (sin gastar turno) cual es el turno actual, para que el provisional no se quede atras
+function sincTurno(){
+  var ep=getEndpoint(); if(!ep) return;
+  fetch(ep+(ep.indexOf("?")>=0?"&":"?")+"turno=peek").then(function(r){return r.json()}).then(function(j){
+    if(!j || !j.ok || typeof j.turno!=="number") return;
+    var t=DB.turno||{dia:"",n:0};
+    if(t.dia!==j.dia || j.turno>t.n){ DB.turno={dia:j.dia,n:j.turno}; guardarDB(); }
+  }).catch(function(){});
+}
+setTimeout(sincTurno, 2500);
+setInterval(sincTurno, 60000);
+
 function guardarEImprimir(){
   if(!storageOk){ msg("Este navegador no permite guardar. NO capturar aqui. Avisar a Jose Juan.","err"); return; }
   if(!DB.pc){ msg("Primero elige la letra de esta PC en Ajustes.","err"); return; }
@@ -986,6 +1030,8 @@ function guardarEImprimir(){
     if(sosp && !confirm("OJO: hace menos de 10 minutos se capturo el pedido "+sosp.folio+" con el mismo telefono y los mismos platillos.\n\n¿Es un pedido NUEVO y distinto? Aceptar = guardar de todos modos.")) return;
   }
 
+  if(guardandoTurno) return;
+  var seguir = function(turnoNum, turnoProv){
   var pc = DB.pc;
   var n = (DB.seq[pc]||0)+1;
   if(n===1 && !folioSync && getEndpoint() && !confirm("OJO: esta PC va a empezar en el folio "+folioTxt(pc,1)+" y no pude consultar la hoja para ver el ultimo folio usado. Eso puede REPETIR folios que ya existen.\n\nAceptar = guardar de todos modos. Cancelar = esperar a que conecte (revisa Ajustes) o avisar a Claude.")) return;
@@ -999,6 +1045,7 @@ function guardarEImprimir(){
     estado: "activo", subido: false, sospechaDup: sosp? sosp.folio : ""
   };
   o.total = subtotal()+o.envio;
+  if(turnoNum){ o.turno=turnoNum; if(turnoProv) o.turnoProv=true; }
   if(prog){ o.prog=true; o.fEnt=fEnt; o.hEnt=hEnt; o.antic=antic; o.anticPago=sel.antPago; }
   if(aggDe){
     var padre = DB.orders.filter(function(x){return x.folio===aggDe})[0];
@@ -1016,6 +1063,14 @@ function guardarEImprimir(){
   msg("Guardado: "+esc(o.folio)+" - "+money(o.total)+(o.prog?" - PROGRAMADO "+esc(fechaEntLarga(o.fEnt))+" - anticipo "+money(o.antic)+", saldo "+money(saldoDe(o)):""),"okk");
   limpiarFormulario();
   pintaCabecera(); pintaHistorial(); subirPendientes();
+  };
+  if(aggDe){ var pd=DB.orders.filter(function(x){return x.folio===aggDe})[0]; seguir(pd&&pd.turno||0, pd&&pd.turnoProv); return; }
+  if(prog){ seguir(0,false); return; }   // los pedidos PROGRAMADOS no llevan turno
+  guardandoTurno=true; $("btnGuardar").disabled=true; $("btnGuardar").textContent="ASIGNANDO TURNO...";
+  pedirTurno(function(tn,prov){
+    guardandoTurno=false; $("btnGuardar").disabled=false; $("btnGuardar").textContent="GUARDAR E IMPRIMIR";
+    seguir(tn,prov);
+  });
 }
 
 function limpiarFormulario(){
@@ -1077,9 +1132,10 @@ function ticketHtml(o, esReimp){
   if(o.cliente && (dom || o.agg)) h+='<div class="cli">Cliente: '+esc(nomCli)+'</div>';
   var t=String(o.tel||""); if(t) h+='<div class="cli">Tel: ****'+esc(t.slice(-4))+'</div>';
   var hayEsp = o.items.some(function(l){ return l.esp || CONFIG.especiales.indexOf(l.n)>=0; });
-  if(hayEsp) h+='<div class="esp">'+esc(CONFIG.textoEspecial)+'</div>';
+  if(hayEsp && !o.turno) h+='<div class="esp">'+esc(CONFIG.textoEspecial)+'</div>';
   if(CONFIG.leyendaCliente) h+='<div class="ley">'+esc(CONFIG.leyendaCliente)+'</div>';
   if(dom && o.rep) h+='<div class="cli">Repartidor: '+esc(o.rep)+'</div>';
+  if(o.turno) h+=turnoHtml(o, hayEsp);
   h+='<div class="pie">GRACIAS POR SU PREFERENCIA<br>ESTE NO ES UN COMPROBANTE FISCAL</div>';
   return h;
 }
@@ -1146,6 +1202,11 @@ var TK_CSS = ".tk{box-sizing:content-box;width:72mm;padding:4mm 4mm 2mm;backgrou
 ".tk .obsb{border:2px solid #000;padding:4px 6px;font-size:13px;font-weight:900;margin:5px 0}"+
 ".tk .cli{font:900 15px/1.4 'Courier New',Courier,monospace}"+
 ".tk .pie{font-size:10px;font-weight:700;text-align:center;margin-top:6px}"+
+".tk .turno{border:3px solid #000;text-align:center;margin:8px 0 4px;padding:3px 0 0;overflow:hidden}"+
+".tk .turno .tl{font-size:12px;font-weight:700;letter-spacing:5px}"+
+".tk .turno .tn{font-size:52px;font-weight:900;line-height:1.05;letter-spacing:2px}"+
+".tk .turno .th{font-size:11px;font-weight:700;padding-bottom:3px}"+
+".tk .turno .te{background:#000;color:#fff;font-size:17px;font-weight:900;letter-spacing:2px;padding:4px 0;margin-top:2px}"+
 ".tk hr{border:none;border-top:1px solid #000;margin:8px 0}";
 (function(){ var st=document.createElement("style"); st.textContent=TK_CSS; document.head.appendChild(st); })();
 
@@ -1238,7 +1299,7 @@ function pintaHistorial(){
       tr.className="esp";
     }
     tr.innerHTML =
-      '<td><b>'+esc(o.folio)+'</b></td><td>'+esc(o.hora)+'</td><td>'+esc(o.cliente||o.domicilio||"-")+'<div class="note">'+esc(o.tel||"")+'</div></td>'+
+      '<td><b>'+esc(o.folio)+'</b>'+(o.turno?'<div class="note">Turno '+pad(o.turno,3)+(o.turnoProv?' (prov.)':'')+'</div>':'')+'</td><td>'+esc(o.hora)+'</td><td>'+esc(o.cliente||o.domicilio||"-")+'<div class="note">'+esc(o.tel||"")+'</div></td>'+
       '<td>'+esc(o.tipo)+(o.rep?' / '+esc(o.rep):'')+'</td><td>'+esc(o.agg?"":o.pago)+'</td><td>'+money(o.total)+'</td><td>'+est+'</td><td></td>';
     var td = tr.lastChild;
     var b1=document.createElement("button"); b1.className="btn sec"; b1.textContent="Reimprimir"; b1.onclick=function(){imprimirTicket(o,true)};
